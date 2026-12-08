@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCEM</title>
+<meta name="claude:search" content="CCEM — сайт-симулятор системы, которая прогнозирует перенос загрязнения воздуха (PM2.5) ветром от промзон к Ташкенту и заранее включает узлы водяного тумана, чтобы осадить пыль до жилых районов. Настоящая карта районов Ташкента и области с магистралями, анимация ветра, журнал решений системы, сравнение без системы и с ней, графики и рейтинг районов. Спокойная палитра: тёмно-синий, шалфей, песок и кремовый.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Russo+One&display=swap" rel="stylesheet">
+<style>
+/* VOICE: спокойный, уверенный инженерный проект — тихая роскошь палитры Holst
+   IDEA: атлас-пульт: настоящая карта Ташкента, над ней дрейфует шлейф и дышат узлы тумана
+   PICTURE: большая карта районов в кремовой рамке на тёмно-синей полосе
+   COLOUR/TYPE: #0D1B2A #1B263B #415A77 #778D7A #D4C4A8 #F4F1DE; Manrope 800/600/400
+   LAYOUT: синяя шапка переходит в карту-пульт, затем итог, система, направления */
+:root{color-scheme:light dark;--bg:light-dark(#F4F1DE,#0D1B2A);--card:light-dark(#FBFAF3,#1B263B);--ink:light-dark(#0D1B2A,#F4F1DE);--muted:light-dark(#415A77,#B8B09A);--line:light-dark(#E3D9C3,#2B3A52);--sage:light-dark(#5E7461,#A3B8A5);--act:light-dark(#1B263B,#D4C4A8);--actInk:light-dark(#F4F1DE,#0D1B2A);--zone:light-dark(#EDE7D1,#132235);
+--land:light-dark(#E9E2CA,#0F1D2E);--reg:light-dark(#C9BB9C,#2A3B55);--urb:light-dark(#E1D7BC,#15253A);--cityF:light-dark(#F8F5E8,#1D2B43);--bord:light-dark(#415A77,#7891B3);--rd:light-dark(#FFFFFF,#8FA391);--case:light-dark(#AE9F82,#0D1B2A);--mist:light-dark(#5E7461,#A3B8A5);--water:light-dark(#86A7C4,#3E6890);--rail:light-dark(#8A8F98,#56657D)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Russo One",Manrope,sans-serif;font-weight:400;line-height:1.1;letter-spacing:.005em;text-wrap:balance;margin:0}
+.band{padding:clamp(28px,4.5vw,64px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.muted{color:var(--muted)}.small{font-size:13px}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 14px;cursor:pointer;font-weight:600;font-size:15px}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible,a:focus-visible{outline:3px solid #778D7A;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:#0D1B2A;color:#F4F1DE}
+.nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:16px max(4vw,16px);max-width:calc(1240px + 8vw);margin:0 auto}
+.logo{display:flex;align-items:center;gap:12px;font-family:"Russo One",Manrope,sans-serif;font-weight:400;font-size:21px;letter-spacing:.06em;color:#F4F1DE;text-decoration:none}
+.nav nav{display:flex;gap:4px 22px;flex-wrap:wrap;margin-left:auto}
+.nav nav a{color:#D4C4A8;text-decoration:none;font-size:15px;font-weight:600;padding:10px 0}
+.nav nav a:hover{color:#F4F1DE}
+@media(max-width:600px){.nav nav{display:none}}
+.hero{padding:clamp(18px,3vw,40px) max(4vw,16px) clamp(28px,4vw,48px);display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:end}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero h1{font-size:clamp(32px,4.6vw,54px)}
+.hero p{margin:0;color:#D4C4A8;font-size:17px;max-width:52ch}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chips span{border:1px solid #415A77;color:#F4F1DE;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600}
+</style>
+<header class="top">
+  <div class="nav">
+    <a class="logo" href="#model"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#1B263B" stroke="#D4C4A8" stroke-width="1.5"/><path d="M6 19c4-5 7 1 11-3s6-2 9-1" fill="none" stroke="#D4C4A8" stroke-width="2.2" stroke-linecap="round"/><g fill="#778D7A"><circle cx="20" cy="9" r="1.8"/><circle cx="24" cy="12" r="1.4"/><circle cx="16" cy="11" r="1.4"/></g></svg>CCEM</a>
+    <nav><a href="#model">Модель</a><a href="#result">Результат</a><a href="#system">Как работает</a><a href="#fields">Направления</a></nav>
+  </div>
+  <div class="hero wrap">
+    <div><h1>Остановить смог до того, как он дойдёт до города</h1>
+      <div class="chips"><span>Спутник</span><span>Облако и ИИ</span><span>IoT-узлы</span><span>Водяной туман</span></div></div>
+    <p>CCEM прогнозирует, куда ветер понесёт загрязнение от промзон, и заранее включает узлы мелкодисперсного тумана на его пути. Ниже — работающая модель на настоящей карте Ташкента с реальным прогнозом ветра: меняйте погоду и сравнивайте воздух без CCEM и с ней.</p>
+  </div>
+</header>
+
+<style>
+.appband{background:linear-gradient(#0D1B2A 0 220px,var(--bg) 220px);padding-top:0}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;align-items:start}
+@media(max-width:980px){.app{grid-template-columns:minmax(0,1fr)}}
+.mapcard{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:14px;box-shadow:0 30px 60px -36px rgba(13,27,42,.6)}
+.bar1{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);flex-wrap:wrap;padding:3px;gap:3px}
+.seg button{border:0;border-radius:9px;background:transparent;min-height:38px;white-space:nowrap;padding:0 11px}
+.seg button[aria-pressed=true]{background:var(--act);color:var(--actInk)}
+.mapwrap{position:relative;border-radius:16px;overflow:hidden}
+.map{aspect-ratio:auto;height:min(78vh,720px);min-height:420px;width:100%;background:var(--land);z-index:0}
+#wind{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
+.wbadge{position:absolute;left:56px;top:10px;z-index:500;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600}
+.wbadge b{font-family:"Russo One",Manrope,sans-serif;font-weight:400;margin-left:4px}
+.busy{z-index:600}
+.mapcard.fs .map{height:calc(100dvh - 190px);width:100%}
+.mapcard.fs .time,.mapcard.fs .legend{width:100%}
+.map[data-mode=node],.map[data-mode=src]{cursor:copy}
+.leaflet-container{font-family:Manrope,sans-serif;background:var(--land)}
+.leaflet-control-attribution{font-size:11px}
+.smog{image-rendering:auto;mix-blend-mode:multiply}
+:root[data-theme=dark] .smog{mix-blend-mode:screen}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .smog{mix-blend-mode:screen}}
+.dlab span{display:inline-block;transform:translate(-50%,-50%);white-space:nowrap;font-weight:800;font-size:13px;color:#0D1B2A;text-shadow:0 0 3px #F4F1DE,0 0 3px #F4F1DE,0 0 2px #F4F1DE}
+.mk{background:none;border:0}
+.node{display:grid;place-items:center}
+.node svg{position:relative}
+.node i{position:absolute;width:30px;height:30px;border-radius:50%;left:0;top:0}
+.node.on i{background:radial-gradient(circle,rgba(119,141,122,.55),rgba(119,141,122,0) 70%);transform:scale(3.2);animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(4.2);opacity:.6}}
+#manual[hidden],#liveInfo[hidden]{display:none}
+.mapcard.fs{position:fixed;inset:0;z-index:100;border-radius:0;border:0;display:flex;flex-direction:column;padding:12px max(2vw,12px);overflow:auto}
+#fsBtn{display:inline-flex;align-items:center;gap:8px}
+.busy{position:absolute;right:12px;top:12px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:600;opacity:0;transition:opacity .2s}
+.busy.on{opacity:1}
+.time{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.time input{flex:1 1 220px;accent-color:#415A77;height:44px}
+.time .num{font-size:19px;white-space:nowrap}
+#play{background:var(--act);color:var(--actInk);border:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px 20px}
+.panel h3{font-size:14px;margin:16px 0 6px;color:var(--muted);letter-spacing:.03em}
+.panel h3:first-child{margin-top:0}
+.ctl{padding:4px 0}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:15px}
+.ctl label b{font-weight:700;white-space:nowrap;color:var(--sage)}
+.ctl input[type=range]{width:100%;accent-color:#415A77;height:32px}
+.chk{display:flex!important;justify-content:flex-start!important;align-items:center;gap:10px;min-height:40px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:#415A77;flex:none}
+.presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.presets button{font-size:14px;padding:0 6px;line-height:1.2}
+.log{margin-top:20px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 18px}
+.log h3{font-size:18px;margin-bottom:6px}
+.log ol{list-style:none;margin:0;padding:0;max-height:230px;overflow:auto}
+.log li{display:grid;grid-template-columns:3.6em minmax(0,1fr);gap:12px;padding:8px 6px;border-top:1px solid var(--line);font-size:15px}
+.log li:first-child{border-top:0}
+.log time{font-family:"Russo One",Manrope,sans-serif;font-weight:400;color:var(--sage);font-variant-numeric:tabular-nums}
+.log li.now{background:var(--zone);border-radius:10px}
+</style>
+<main class="band appband" id="model"><div class="wrap">
+  <div class="app">
+    <section>
+      <div class="mapcard">
+        <div class="bar1">
+          <div class="seg" role="group" aria-label="Что показывать">
+            <button data-view="base" aria-pressed="false">Без CCEM</button>
+            <button data-view="ccem" aria-pressed="true">С CCEM</button>
+            <button data-view="diff" aria-pressed="false">Осаждено</button>
+          </div>
+          <label class="chk small" style="margin-left:auto;font-weight:600"><input type="checkbox" id="windL" checked> Ветер</label>
+          <button id="fsBtn" aria-label="Карта во весь экран"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 5V1h4M11 1h4v4M15 11v4h-4M5 15H1v-4" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Во весь экран</span></button>
+        </div>
+        <div class="mapwrap"><div id="map" class="map" data-mode="probe" aria-label="Карта Ташкента: шлейф загрязнения, источники и узлы тумана CCEM"></div><canvas id="wind" aria-hidden="true"></canvas><div class="wbadge">Ветер <b id="windNow">—</b></div><div class="busy on" id="busy">Загружаю карту…</div></div>
+        <div class="time">
+          <button id="play">▶ Пуск</button>
+          <input type="range" id="t" min="0" max="24" step="0.05" value="0" aria-label="Время прогноза">
+          <span class="num" id="tLbl">—</span>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="log"><h3>Журнал решений CCEM</h3><ol id="log"></ol></div>
+    </section>
+
+    <aside class="panel">
+      <h3>Сценарий</h3>
+      <div class="presets"><button data-pre="calm">Зимний штиль</button><button data-pre="dust">Пыльная буря</button><button data-pre="wind">Сильный ветер</button></div>
+      <h3>Атмосфера</h3>
+      <div class="ctl"><label class="chk"><input type="checkbox" id="live"> Реальный прогноз ветра</label><p class="small muted" id="liveInfo" style="margin:0"></p></div>
+      <div id="manual">
+      <div class="ctl"><label for="dir">Ветер дует с <b id="dirV"></b></label><input type="range" id="dir" min="0" max="355" step="5"></div>
+      <div class="ctl"><label for="spd">Скорость <b id="spdV"></b></label><input type="range" id="spd" min="0.3" max="8" step="0.1"></div>
+      <div class="ctl"><div class="seg" role="group" aria-label="Сезон" style="display:flex"><button data-season="summer" style="flex:1">Лето</button><button data-season="winter" style="flex:1">Зима</button></div></div>
+      <div class="ctl"><label class="chk"><input type="checkbox" id="breeze"> Ночной горный бриз</label></div>
+      <div class="ctl"><label for="start">Начало прогноза <b id="startV"></b></label><input type="range" id="start" min="0" max="23" step="1"></div>
+      </div>
+      <div class="ctl"><label class="chk"><input type="checkbox" id="dust"> Пыль из засушливых регионов</label></div>
+      <div class="ctl"><label for="bg">Фон PM2.5 <b id="bgV"></b></label><input type="range" id="bg" min="0" max="40" step="1"></div>
+      <h3>Система CCEM</h3>
+      <div class="ctl"><label for="thr">Порог включения <b id="thrV"></b></label><input type="range" id="thr" min="5" max="60" step="1"></div>
+      <div class="ctl"><label for="eff">Эффективность тумана <b id="effV"></b></label><input type="range" id="eff" min="1" max="3" step="1"></div>
+      <h3>Клик по карте</h3><p class="small muted" style="margin:0 0 6px">Узлы и заводы можно перетаскивать мышкой.</p>
+      <div class="seg" role="group" aria-label="Режим клика" style="display:flex">
+        <button data-mode="probe" aria-pressed="true" style="flex:1">Точка</button><button data-mode="node" aria-pressed="false" style="flex:1">Узел</button><button data-mode="src" aria-pressed="false" style="flex:1">Выброс</button><button data-mode="del" aria-pressed="false" style="flex:1">Убрать</button>
+      </div>
+      <div class="ctl" style="display:flex;gap:8px;margin-top:8px"><select id="srcType" aria-label="Тип источника" style="flex:1"><option value="plant">Завод</option><option value="tpp">ТЭЦ</option><option value="chem">Химзавод</option><option value="burn">Сжигание мусора</option></select><button id="reset">Сброс</button></div>
+    </aside>
+  </div>
+  <p class="small muted" style="margin-top:14px">Карта — © участники OpenStreetMap, оформление CARTO; ветер — Open-Meteo; границы районов — geoBoundaries (до образования Янгихаётского района в 2020 году). Источники, мощности выбросов и места узлов — примерные, для демонстрации методики.</p>
+</div></main>
+
+<style>
+.res h2,.sys h2,.fld h2{font-size:clamp(28px,3.4vw,42px);max-width:22ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:26px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
+.kpi .num{font-size:clamp(26px,2.8vw,34px);display:block;white-space:nowrap;margin:6px 0 4px}
+.kpi .num.g{color:var(--sage)}
+.kpi .small{color:var(--muted)}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px}
+.card h3{font-size:19px}
+.fig{position:relative;min-height:280px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.row{display:grid;grid-template-columns:8.6em minmax(0,1fr) 5.6em;gap:10px;align-items:center;padding:6px 0;font-size:15px;font-weight:500}
+.trk{position:relative;height:12px;background:var(--zone);border-radius:6px}
+.trk i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}.trk s{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.6}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-family:"Russo One",Manrope,sans-serif}
+.row .v small{color:var(--muted);font-weight:500}
+</style>
+<section class="band res" id="result"><div class="wrap">
+  <h2 id="resTitle">Что даёт CCEM за эти сутки</h2>
+  <div class="kpis">
+    <div class="kpi"><span class="small">Средний PM2.5, которым дышит город</span><b class="num g" id="kExp">—</b><span class="small" id="kExpS"></span></div>
+    <div class="kpi"><span class="small">Перехвачено из принесённого ветром</span><b class="num g" id="kTr">—</b><span class="small" id="kTrS"></span></div>
+    <div class="kpi"><span class="small">Пик за сутки</span><b class="num" id="kPeak">—</b><span class="small" id="kPeakS"></span></div>
+    <div class="kpi"><span class="small">Часов выше 35 мкг/м³</span><b class="num" id="kHrs">—</b><span class="small" id="kHrsS"></span></div>
+    <div class="kpi"><span class="small">Работа узлов</span><b class="num" id="kNode">—</b><span class="small" id="kNodeS"></span></div>
+  </div>
+  <div class="two">
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+        <h3 id="chT">PM2.5 по часам</h3>
+        <div class="seg" role="group" aria-label="Что на графике"><button data-ch="city" aria-pressed="true">Город</button><button data-ch="pt" aria-pressed="false">Точка</button></div>
+      </div>
+      <p class="small muted" style="margin:6px 0 0">Пунктир — без CCEM, сплошная линия — с CCEM, столбики внизу — сколько узлов работает. Тонкая линия — ориентир ВОЗ, 15 мкг/м³.</p>
+      <div class="fig"><svg id="ch" role="img" aria-label="График PM2.5 без CCEM и с CCEM"></svg></div>
+    </div>
+    <div class="card">
+      <h3>Районы в выбранный час</h3>
+      <p class="small muted" style="margin:6px 0 0" id="dSub"></p>
+      <div id="dists" style="margin-top:8px"></div>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.sys{background:var(--zone)}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:28px}
+@media(max-width:900px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+.step{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px}
+.step svg{width:64px;height:64px;display:block;margin-bottom:14px}
+.step h3{font-size:18px;margin-bottom:8px}
+.step p{margin:0;font-size:15px}
+.step .demo{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.lead{max-width:64ch;margin:14px 0 0;font-size:17px;color:var(--muted)}
+</style>
+<section class="band sys" id="system"><div class="wrap">
+  <h2>Как устроена система</h2>
+  <p class="lead">Обычно загрязнение измеряют, когда оно уже накрыло жилые кварталы. CCEM действует раньше: видит движение воздушных масс, прогнозирует маршрут шлейфа и включает защиту ближе к источнику.</p>
+  <div class="steps">
+    <div class="step"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="var(--zone)"/><rect x="26" y="26" width="12" height="12" rx="2" fill="#1B263B"/><rect x="10" y="28" width="14" height="8" rx="1" fill="#415A77"/><rect x="40" y="28" width="14" height="8" rx="1" fill="#415A77"/><path d="M32 38v6M27 49a7 7 0 0 1 10 0" stroke="#778D7A" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
+      <h3>Спутниковый мониторинг</h3><p>Данные о движении воздушных масс, направлении и скорости ветра и других параметрах атмосферы.</p><p class="demo">В модели: почасовой прогноз ветра Open-Meteo на сутки вперёд (или ручной режим), анимация ветра на карте.</p></div>
+    <div class="step"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="var(--zone)"/><path d="M18 43a10 10 0 0 1 2-20 13 13 0 0 1 25 2 9 9 0 0 1 1 18z" fill="#415A77"/><g fill="#F4F1DE"><circle cx="26" cy="35" r="2.6"/><circle cx="33" cy="30" r="2.6"/><circle cx="40" cy="36" r="2.6"/></g><path d="M26 35l7-5 7 6" stroke="#F4F1DE" stroke-width="1.6" fill="none"/></svg>
+      <h3>Облако и ИИ</h3><p>Анализ ветра, маршрутов загрязнённых масс, расположения источников и условий для включения системы.</p><p class="demo">В модели: прогноз переноса и диффузии на 24 часа и алгоритм, который отслеживает траекторию воздуха от каждого узла.</p></div>
+    <div class="step"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="var(--zone)"/><rect x="21" y="21" width="22" height="22" rx="4" fill="#1B263B"/><rect x="27" y="27" width="10" height="10" rx="2" fill="#778D7A"/><path d="M26 15v6M32 15v6M38 15v6M26 43v6M32 43v6M38 43v6M15 26h6M15 32h6M15 38h6M43 26h6M43 32h6M43 38h6" stroke="#415A77" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <h3>Edge Computing и IoT</h3><p>Система решает, где и когда включать устройства, а IoT-узлы получают команды и связывают программную часть с физической.</p><p class="demo">В модели: расписание включения по часам для каждого узла и журнал решений.</p></div>
+    <div class="step"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="var(--zone)"/><rect x="28" y="36" width="8" height="18" rx="2" fill="#1B263B"/><path d="M22 36h20l-4-5H26z" fill="#415A77"/><g fill="#778D7A"><circle cx="32" cy="22" r="2.6"/><circle cx="24" cy="19" r="2.2"/><circle cx="40" cy="19" r="2.2"/><circle cx="20" cy="11" r="1.8"/><circle cx="32" cy="12" r="2.2"/><circle cx="44" cy="11" r="1.8"/></g></svg>
+      <h3>Туман высокого давления</h3><p>Установки создают мелкодисперсный водяной туман, капли которого помогают осаждать взвешенные частицы.</p><p class="demo">В модели: дополнительное осаждение частиц в радиусе около 800 м от работающего узла.</p></div>
+  </div>
+</div></section>
+
+<style>
+.fld{background:#1B263B;color:#F4F1DE}
+.fld p.l{color:#D4C4A8;max-width:62ch;margin:12px 0 0}
+table{width:100%;border-collapse:collapse;margin-top:22px;font-size:16px}
+th,td{text-align:left;padding:13px 14px;border-bottom:1px solid #415A77;vertical-align:top}
+th{font-weight:700;color:#D4C4A8;font-size:14px}
+td:first-child{font-weight:700;white-space:nowrap;color:#F4F1DE}
+td{color:#E7E2CD}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:22px;margin-top:40px}
+.cols div{border-top:2px solid #778D7A;padding-top:14px}
+.cols h3{font-size:17px;margin-bottom:8px}.cols p{margin:0;font-size:15px;color:#D4C4A8}
+footer{background:#0D1B2A;color:#D4C4A8;font-size:14px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid #415A77}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:#D4C4A8;font-weight:500}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<section class="band fld" id="fields"><div class="wrap">
+  <h2>Шесть инженерных направлений в одном проекте</h2>
+  <p class="l">Загрязнение в Узбекистане идёт от промышленности, отопления, транспорта, природной пыли и её переноса из засушливых регионов. CCEM рассматривает воздушные потоки как часть системы управления загрязнением.</p>
+  <table class="stack">
+    <thead><tr><th>Направление</th><th>Роль в CCEM</th></tr></thead>
+    <tbody>
+      <tr><td>Aerospace Engineering</td><td>Спутниковые данные и атмосферный мониторинг</td></tr>
+      <tr><td>Environmental Engineering</td><td>Изучение загрязнителей и методов снижения загрязнения</td></tr>
+      <tr><td>Artificial Intelligence</td><td>Анализ данных и прогнозирование</td></tr>
+      <tr><td>IoT</td><td>Связь между программной системой и устройствами</td></tr>
+      <tr><td>Mechanical Engineering</td><td>Разработка физических установок</td></tr>
+      <tr><td>Computer Science</td><td>Обработка данных и программная архитектура</td></tr>
+    </tbody>
+  </table>
+  <div class="cols">
+    <div><h3>Как считает модель</h3><p>Сетка 148×120 ячеек по 350 м поверх реальной карты, ветер — почасовой прогноз Open-Meteo, шаг 2 минуты. Перенос ветром, турбулентная диффузия, естественное оседание и суточный цикл слоя перемешивания: днём 0,6–1,5 км, ночью и зимой 120–250 м.</p></div>
+    <div><h3>Как решает CCEM</h3><p>Сначала строится прогноз без системы. Если у узла ожидается добавка выше порога и воздух от него в пределах 2 часов дойдёт до жилых районов, узел включается на этот час и на час раньше.</p></div>
+    <div><h3>Честные ограничения</h3><p>CCEM работает только с загрязнением, которое приносит ветер: выхлопы и отопление внутри города узлы не перехватывают. Водяной туман лучше осаждает крупную пыль (PM10), чем PM2.5, поэтому эффективность — настраиваемое допущение, которое нужно проверить экспериментом. Расход воды — оценка, 1,2 м³ в час на узел.</p></div>
+  </div>
+</div></section>
+<footer class="band" style="padding-block:24px"><div class="wrap">CCEM · учебная модель системы, не официальный прогноз качества воздуха.</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
